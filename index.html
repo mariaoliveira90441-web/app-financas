@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tech Fitness · Finanças</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanças">
+<meta name="theme-color" content="#d9737b">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <h1>Tech Fitness <span>Finanças</span></h1>
+  <div>
+    <button class="botao-suave" data-acao="exemplo">Carregar dados de exemplo</button>
+    <button class="botao-suave" id="botaoSair" data-acao="sair" hidden>Sair</button>
+  </div>
+</header>
+<nav class="menu" id="menu">
+  <button data-tela="geral">Visão geral</button>
+  <button data-tela="movimentacoes">Movimentações</button>
+  <button data-tela="caixinhas">Caixinhas</button>
+  <button data-tela="meta">Meta 2027</button>
+</nav>
+<main>
+  <div class="filtro-conta" id="filtroConta">
+    <button data-acao="conta" data-conta="tudo">Tudo</button>
+    <button data-acao="conta" data-conta="empresa">Empresa</button>
+    <button data-acao="conta" data-conta="pessoal">Pessoal</button>
+  </div>
+  <div class="navegador-mes" id="navegadorMes">
+    <button data-acao="mes-anterior" aria-label="Mês anterior">‹</button>
+    <strong id="nomeMes"></strong>
+    <button data-acao="mes-seguinte" aria-label="Próximo mês">›</button>
+  </div>
+  <section id="tela-geral"></section>
+  <section id="tela-movimentacoes" hidden></section>
+  <section id="tela-caixinhas" hidden></section>
+  <section id="tela-meta" hidden></section>
+</main>
+<dialog id="janela"></dialog>
+<div class="portao" id="portaoLogin" hidden>
+  <form class="cartao" id="formularioLogin">
+    <h2>Entrar</h2>
+    <div class="campos">
+      <label>E-mail<input id="campoEmail" type="email" required autocomplete="username"></label>
+      <label>Senha<input id="campoSenha" type="password" required autocomplete="current-password"></label>
+    </div>
+    <p id="mensagemLogin" class="negativo"></p>
+    <button class="botao" type="submit">Entrar</button>
+  </form>
+</div>
+<script src="app.js"></script>
+<script type="module" src="nuvem.js"></script>
+</body>
+</html>
