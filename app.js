@@ -8,6 +8,7 @@
 const CHAVE_NO_NAVEGADOR = "financasTechFitness";
 const CATEGORIAS_ENTRADA = ["Montagem", "Preventiva", "Corretiva", "Elétrica", "Outros"];
 const CATEGORIAS_SAIDA = ["Salários", "Materiais", "Mão de obra", "Impostos", "Combustível", "Alimentação", "Outros"];
+const FORMAS_DE_PAGAMENTO = ["Dinheiro", "Pix", "Cartão"];
 
 function dadosVazios() {
   return { movimentacoes: [], reservas: [], meta: { valorAlvo: 0, mesAlvo: "2027-12", saldoInicial: 0 } };
@@ -117,6 +118,22 @@ function desenhar() {
   if (telaAtual === "meta") desenharMeta();
 }
 
+// Soma o que foi pago, agrupado por forma de pagamento (barras com valor e porcentagem)
+function htmlPorFormaDePagamento(lista, tipo) {
+  const somaPorForma = {};
+  lista.filter(m => m.tipo === tipo && m.situacao === "pago").forEach(m => {
+    const forma = m.formaPagamento || "Não informada";
+    somaPorForma[forma] = (somaPorForma[forma] || 0) + m.valor;
+  });
+  const itens = Object.entries(somaPorForma).sort((a, b) => b[1] - a[1]);
+  const total = itens.reduce((soma, item) => soma + item[1], 0);
+  if (itens.length === 0) return '<p class="suave">Nada por aqui ainda.</p>';
+  return itens.map(([nome, valor]) => {
+    const porcentagem = Math.round(valor / total * 100);
+    return `<div class="barra-linha"><div class="barra-texto"><span>${nome}</span><span>${dinheiro(valor)} · ${porcentagem}%</span></div><div class="barra-fundo"><div class="barra-cheia" style="width:${porcentagem}%"></div></div></div>`;
+  }).join("");
+}
+
 function desenharGeral() {
   if (dados.movimentacoes.length === 0) {
     porId("tela-geral").innerHTML = `<div class="cartao">${mensagemVazia("Nada por aqui ainda", "Cadastre sua primeira movimentação ou veja o app funcionando com dados de exemplo.")}<div style="text-align:center"><button class="botao" data-acao="exemplo">Carregar dados de exemplo</button></div></div>`;
@@ -167,6 +184,7 @@ function desenharGeral() {
       <div class="item"><span>Entradas sem nota</span><b>${dinheiro(t.entrouSemNota)}</b></div>
       <div class="item"><span>Gastos com nota</span><b>${dinheiro(t.saiuComNota)}</b></div>
       <div class="item"><span>Gastos sem nota</span><b>${dinheiro(t.saiuSemNota)}</b></div></div>
+    <div class="cartao"><h2>Gastos por forma de pagamento</h2>${htmlPorFormaDePagamento(lista, "saida")}<h2 style="margin-top:18px">Entradas por forma de pagamento</h2>${htmlPorFormaDePagamento(lista, "entrada")}</div>
     <div class="cartao"><h2>Gastos por categoria</h2>${htmlCategorias}</div>
     <div class="cartao"><h2>Últimos 6 meses</h2><div class="colunas">${htmlColunas}</div><p class="legenda"><span class="positivo">■</span> Entrou &nbsp; <span class="negativo">■</span> Saiu</p></div>
     <p style="text-align:center"><button class="botao-mini perigo" data-acao="apagar-tudo">Apagar todos os dados</button></p>`;
@@ -181,7 +199,7 @@ function desenharMovimentacoes() {
     const diasParaPrevista = diasAte(dataPrevista);
     return `<div class="item"><div>
       <b>${escapar(m.descricao || m.categoria)}</b>${contaDe(m) === "pessoal" ? '<span class="selo">Pessoal</span>' : ""}${m.comNotaFiscal ? '<span class="selo">Com nota</span>' : ""}${pendente ? `<span class="selo ${diasParaPrevista < 0 ? "atrasado" : ""}">${ehEntrada ? "A receber" : "A pagar"} · ${dataBR(dataPrevista)} · ${textoDoPrazo(diasParaPrevista)}</span>` : ""}<br>
-      <small class="suave">${m.categoria} · ${dataBR(m.data)}${m.clienteOuLocal ? " · " + escapar(m.clienteOuLocal) : ""}</small><br>
+      <small class="suave">${m.categoria} · ${dataBR(m.data)}${m.formaPagamento ? " · " + m.formaPagamento : ""}${m.clienteOuLocal ? " · " + escapar(m.clienteOuLocal) : ""}</small><br>
       <button class="botao-mini" data-acao="editar" data-id="${m.id}">Editar</button>
       ${pendente ? `<button class="botao-mini" data-acao="quitar" data-id="${m.id}">Marcar como ${ehEntrada ? "recebido" : "pago"}</button>` : ""}
       <button class="botao-mini perigo" data-acao="excluir" data-id="${m.id}">Excluir</button></div>
@@ -265,6 +283,7 @@ function abrirFormularioMovimentacao(id, tipoInicial, comNotaInicial) {
     <label>Categoria<select id="campoCategoria"></select></label>
     <label>Descrição<input id="campoDescricao" value="${escapar(m.descricao)}" placeholder="Ex.: Montagem de esteira"></label>
     <label>Valor (R$)<input id="campoValor" type="number" min="0.01" step="0.01" required value="${m.valor}"></label>
+    <label>Forma de pagamento<select id="campoFormaPagamento"><option value="">Não informada</option>${opcoes(FORMAS_DE_PAGAMENTO, m.formaPagamento)}</select></label>
     <label>Data do lançamento<input id="campoData" type="date" required value="${m.data}"></label>
     <label>Cliente ou local<input id="campoCliente" value="${escapar(m.clienteOuLocal)}"></label>
     <label>Situação<select id="campoSituacao"><option value="pago" ${m.situacao === "pago" ? "selected" : ""}>Já recebido / pago</option><option value="pendente" ${m.situacao !== "pago" ? "selected" : ""}>Ainda pendente</option></select></label>
@@ -291,7 +310,7 @@ function abrirFormularioMovimentacao(id, tipoInicial, comNotaInicial) {
   porId("formularioMovimentacao").addEventListener("submit", evento => {
     evento.preventDefault();
     const novaMovimentacao = {
-      id: id || novoId(), conta: porId("campoConta").value, tipo: campoTipo.value, categoria: campoCategoria.value, descricao: porId("campoDescricao").value.trim(),
+      id: id || novoId(), conta: porId("campoConta").value, formaPagamento: porId("campoFormaPagamento").value, tipo: campoTipo.value, categoria: campoCategoria.value, descricao: porId("campoDescricao").value.trim(),
       valor: lerNumero(porId("campoValor").value), data: porId("campoData").value, clienteOuLocal: porId("campoCliente").value.trim(),
       situacao: porId("campoSituacao").value, dataPrevista: porId("campoSituacao").value === "pendente" ? porId("campoDataPrevista").value : "", comNotaFiscal: porId("campoNota").checked, numeroNota: porId("campoNumeroNota").value.trim()
     };
@@ -332,7 +351,7 @@ function carregarExemplo() {
   const lista = [];
   function adicionar(mes, dia, tipo, categoria, descricao, valor, comNota, situacao) {
     lista.push({ id: novoId(), tipo, categoria, descricao, valor: Math.round(valor), data: mes + "-" + String(dia).padStart(2, "0"),
-      situacao: situacao || "pago", comNotaFiscal: comNota, numeroNota: comNota ? String(100 + lista.length) : "", clienteOuLocal: "" });
+      situacao: situacao || "pago", formaPagamento: ["Pix", "Cartão", "Dinheiro"][lista.length % 3], comNotaFiscal: comNota, numeroNota: comNota ? String(100 + lista.length) : "", clienteOuLocal: "" });
   }
   for (let i = 5; i >= 0; i--) {
     const mes = somarMes(hoje, -i);
