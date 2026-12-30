@@ -146,7 +146,8 @@ function desenharGeral() {
   const t = calcularTotais(lista);
   const sobrou = t.entrou - t.saiu;
   const indice = t.entrou > 0 ? Math.round(sobrou / t.entrou * 100) : null;
-  const faturaEmAberto = movimentacoesDaConta().filter(m => ehGastoNoCartao(m) && m.situacao === "pago" && !m.faturaPaga).reduce((soma, m) => soma + m.valor, 0);
+  const parcelasFuturasNoCartao = movimentacoesDaConta().filter(m => ehGastoNoCartao(m) && m.situacao === "pago" && !m.faturaPaga && m.data > dataDeHoje()).reduce((soma, m) => soma + m.valor, 0);
+  const faturaEmAberto = movimentacoesDaConta().filter(m => ehGastoNoCartao(m) && m.situacao === "pago" && !m.faturaPaga && m.data <= dataDeHoje()).reduce((soma, m) => soma + m.valor, 0);
 
   // Gastos por categoria (barras horizontais)
   const somaPorCategoria = {};
@@ -199,7 +200,7 @@ function desenharGeral() {
       <div class="cartao"><small>A receber</small><span class="numero">${dinheiro(t.aReceber)}</span></div>
       <div class="cartao"><small>A pagar</small><span class="numero">${dinheiro(t.aPagar)}</span></div>
       <div class="cartao"><small>Gasto no cartão no mês</small><span class="numero">${dinheiro(t.noCartao)}</span><small>ainda não saiu do caixa</small></div>
-      <div class="cartao"><small>Fatura do cartão em aberto</small><span class="numero negativo">${dinheiro(faturaEmAberto)}</span><button class="botao-mini" data-acao="pagar-fatura">Pagar fatura</button></div>
+      <div class="cartao"><small>Fatura do cartão em aberto</small><span class="numero negativo">${dinheiro(faturaEmAberto)}</span>${parcelasFuturasNoCartao > 0 ? `<small>+ ${dinheiro(parcelasFuturasNoCartao)} em parcelas futuras</small><br>` : ""}<button class="botao-mini" data-acao="pagar-fatura">Pagar fatura</button></div>
     </div>
     <div class="cartao"><h2>Próximos pagamentos e recebimentos</h2>${htmlPendentes}</div>
     <div class="cartao"><h2>Notas fiscais no mês</h2>
@@ -227,7 +228,7 @@ function desenharMovimentacoes() {
     const dataPrevista = m.dataPrevista || m.data;
     const diasParaPrevista = diasAte(dataPrevista);
     return `<div class="item"><div>
-      <b>${escapar(m.descricao || m.categoria)}</b>${contaDe(m) === "pessoal" ? '<span class="selo">Pessoal</span>' : ""}${m.tipoDeConta === "fixa" ? '<span class="selo">Fixa</span>' : ""}${ehGastoNoCartao(m) && !pendente ? `<span class="selo">${m.faturaPaga ? "Fatura paga" : "Fatura em aberto"}</span>` : ""}${m.comNotaFiscal ? '<span class="selo">Com nota</span>' : ""}${pendente ? `<span class="selo ${diasParaPrevista < 0 ? "atrasado" : ""}">${ehEntrada ? "A receber" : "A pagar"} · ${dataBR(dataPrevista)} · ${textoDoPrazo(diasParaPrevista)}</span>` : ""}<br>
+      <b>${escapar(m.descricao || m.categoria)}</b>${contaDe(m) === "pessoal" ? '<span class="selo">Pessoal</span>' : ""}${m.tipoDeConta === "fixa" ? '<span class="selo">Fixa</span>' : ""}${m.totalDeParcelas ? `<span class="selo">Parcela ${m.numeroDaParcela}/${m.totalDeParcelas}</span>` : ""}${ehGastoNoCartao(m) && !pendente ? `<span class="selo">${m.faturaPaga ? "Fatura paga" : (m.data > dataDeHoje() ? "Fatura futura" : "Fatura em aberto")}</span>` : ""}${m.comNotaFiscal ? '<span class="selo">Com nota</span>' : ""}${pendente ? `<span class="selo ${diasParaPrevista < 0 ? "atrasado" : ""}">${ehEntrada ? "A receber" : "A pagar"} · ${dataBR(dataPrevista)} · ${textoDoPrazo(diasParaPrevista)}</span>` : ""}<br>
       <small class="suave">${m.categoria} · ${dataBR(m.data)}${m.formaPagamento ? " · " + m.formaPagamento : ""}${m.clienteOuLocal ? " · " + escapar(m.clienteOuLocal) : ""}</small><br>
       ${m.pagamentoDeFatura ? "" : `<button class="botao-mini" data-acao="editar" data-id="${m.id}">Editar</button>`}
       ${pendente ? `<button class="botao-mini" data-acao="quitar" data-id="${m.id}">Marcar como ${ehEntrada ? "recebido" : "pago"}</button>` : ""}
@@ -314,6 +315,7 @@ function abrirFormularioMovimentacao(id, tipoInicial, comNotaInicial) {
     <label>Descrição<input id="campoDescricao" value="${escapar(m.descricao)}" placeholder="Ex.: Montagem de esteira"></label>
     <label>Valor (R$)<input id="campoValor" type="number" min="0.01" step="0.01" required value="${m.valor}"></label>
     <label>Forma de pagamento<select id="campoFormaPagamento"><option value="">Não informada</option>${opcoes(FORMAS_DE_PAGAMENTO, m.formaPagamento)}</select></label>
+    <label id="rotuloParcelas"><span>Número de parcelas (o valor acima é o total da compra)</span><input id="campoParcelas" type="number" min="1" max="48" value="1"></label>
     <label>Data do lançamento<input id="campoData" type="date" required value="${m.data}"></label>
     <label>Cliente ou local<input id="campoCliente" value="${escapar(m.clienteOuLocal)}"></label>
     <label>Situação<select id="campoSituacao"><option value="pago" ${m.situacao === "pago" ? "selected" : ""}>Já recebido / pago</option><option value="pendente" ${m.situacao !== "pago" ? "selected" : ""}>Ainda pendente</option></select></label>
@@ -330,23 +332,29 @@ function abrirFormularioMovimentacao(id, tipoInicial, comNotaInicial) {
   // A data prevista só aparece quando a movimentação ainda está pendente
   function atualizarPrevista() {
     porId("rotuloPrevista").hidden = porId("campoSituacao").value === "pago";
+    porId("rotuloParcelas").hidden = !(!id && campoTipo.value === "saida" && porId("campoFormaPagamento").value === "Cartão");
     porId("textoTipoConta").textContent = campoTipo.value === "entrada" ? "Tipo de entrada (fixa = contrato mensal)" : "Tipo de conta";
     porId("textoPrevista").textContent = campoTipo.value === "entrada" ? "Data prevista para receber" : "Data prevista para pagar";
   }
   atualizarPrevista();
   campoTipo.addEventListener("change", () => { atualizarCategorias(""); atualizarPrevista(); });
   porId("campoSituacao").addEventListener("change", atualizarPrevista);
+  porId("campoFormaPagamento").addEventListener("change", atualizarPrevista);
   porId("campoConta").addEventListener("change", () => atualizarCategorias(""));
 
   porId("formularioMovimentacao").addEventListener("submit", evento => {
     evento.preventDefault();
     const novaMovimentacao = {
-      id: id || novoId(), conta: porId("campoConta").value, formaPagamento: porId("campoFormaPagamento").value, faturaPaga: !!m.faturaPaga, tipoDeConta: porId("campoTipoConta").value, tipo: campoTipo.value, categoria: campoCategoria.value, descricao: porId("campoDescricao").value.trim(),
+      id: id || novoId(), conta: porId("campoConta").value, formaPagamento: porId("campoFormaPagamento").value, faturaPaga: !!m.faturaPaga, grupoParcelas: m.grupoParcelas, numeroDaParcela: m.numeroDaParcela, totalDeParcelas: m.totalDeParcelas, tipoDeConta: porId("campoTipoConta").value, tipo: campoTipo.value, categoria: campoCategoria.value, descricao: porId("campoDescricao").value.trim(),
       valor: lerNumero(porId("campoValor").value), data: porId("campoData").value, clienteOuLocal: porId("campoCliente").value.trim(),
       situacao: porId("campoSituacao").value, dataPrevista: porId("campoSituacao").value === "pendente" ? porId("campoDataPrevista").value : "", comNotaFiscal: porId("campoNota").checked, numeroNota: porId("campoNumeroNota").value.trim()
     };
     if (id) dados.movimentacoes = dados.movimentacoes.map(x => x.id === id ? novaMovimentacao : x);
-    else dados.movimentacoes.push(novaMovimentacao);
+    else {
+      const quantidadeDeParcelas = Math.max(1, Math.min(48, parseInt(porId("campoParcelas").value, 10) || 1));
+      if (novaMovimentacao.tipo === "saida" && novaMovimentacao.formaPagamento === "Cartão" && quantidadeDeParcelas > 1) dados.movimentacoes.push(...criarParcelas(novaMovimentacao, quantidadeDeParcelas));
+      else dados.movimentacoes.push(novaMovimentacao);
+    }
     mesSelecionado = novaMovimentacao.data.slice(0, 7);
     salvarDados(); fecharJanela(); desenhar();
   });
@@ -376,8 +384,27 @@ function mudarSaldoDaReserva(id, sinal) {
   salvarDados(); desenhar();
 }
 
+// Divide uma compra no cartão em parcelas mensais (a última parcela leva a diferença dos centavos)
+function criarParcelas(compra, quantidade) {
+  const totalEmCentavos = Math.round(compra.valor * 100);
+  const parcelaEmCentavos = Math.floor(totalEmCentavos / quantidade);
+  const [ano, mes, dia] = compra.data.split("-").map(Number);
+  const grupoParcelas = novoId();
+  const parcelas = [];
+  for (let numero = 1; numero <= quantidade; numero++) {
+    const ultimoDiaDoMes = new Date(ano, mes - 1 + numero, 0).getDate();
+    const dataDaParcela = new Date(ano, mes - 1 + (numero - 1), Math.min(dia, ultimoDiaDoMes));
+    const dataTexto = dataDaParcela.getFullYear() + "-" + String(dataDaParcela.getMonth() + 1).padStart(2, "0") + "-" + String(dataDaParcela.getDate()).padStart(2, "0");
+    const valorEmCentavos = numero === quantidade ? totalEmCentavos - parcelaEmCentavos * (quantidade - 1) : parcelaEmCentavos;
+    parcelas.push({ ...compra, id: novoId(), valor: valorEmCentavos / 100, data: dataTexto,
+      descricao: (compra.descricao || compra.categoria) + " (" + numero + "/" + quantidade + ")",
+      grupoParcelas, numeroDaParcela: numero, totalDeParcelas: quantidade });
+  }
+  return parcelas;
+}
+
 function abrirPagamentoDaFatura() {
-  const abertos = movimentacoesDaConta().filter(m => ehGastoNoCartao(m) && m.situacao === "pago" && !m.faturaPaga);
+  const abertos = movimentacoesDaConta().filter(m => ehGastoNoCartao(m) && m.situacao === "pago" && !m.faturaPaga && m.data <= dataDeHoje());
   const total = abertos.reduce((soma, m) => soma + m.valor, 0);
   if (abertos.length === 0) { alert("Não há fatura em aberto."); return; }
   abrirJanela(`<form id="formularioFatura"><h2>Pagar fatura do cartão</h2>
@@ -460,7 +487,11 @@ document.addEventListener("click", evento => {
     const apagada = dados.movimentacoes.find(m => m.id === id);
     // Se for um pagamento de fatura, as compras voltam a ficar "em aberto"
     if (apagada && apagada.pagamentoDeFatura) dados.movimentacoes.forEach(m => { if (apagada.idsPagos.includes(m.id)) m.faturaPaga = false; });
-    dados.movimentacoes = dados.movimentacoes.filter(m => m.id !== id); salvarDados(); desenhar(); }
+    let idsParaApagar = [id];
+    if (apagada && apagada.grupoParcelas && confirm("Esta compra é parcelada. Excluir também as outras parcelas que ainda estão em aberto?")) {
+      idsParaApagar = dados.movimentacoes.filter(m => m.grupoParcelas === apagada.grupoParcelas && (m.id === id || !m.faturaPaga)).map(m => m.id);
+    }
+    dados.movimentacoes = dados.movimentacoes.filter(m => !idsParaApagar.includes(m.id)); salvarDados(); desenhar(); }
   if (acao === "nova-reserva") abrirFormularioReserva(null);
   if (acao === "editar-reserva") abrirFormularioReserva(id);
   if (acao === "guardar") mudarSaldoDaReserva(id, 1);
